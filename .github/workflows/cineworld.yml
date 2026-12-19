@@ -1,0 +1,57 @@
+name: Build CineWorld APK
+
+on:
+  push:
+    paths:
+      - 'CineWorld.zip'
+      - 'app/**'
+      - '.github/workflows/cineworld.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare sources (CineWorld.zip or files at repo root)
+        run: |
+          if [ -f CineWorld.zip ]; then
+            rm -rf build-src && mkdir build-src && unzip -q CineWorld.zip -d build-src
+            dir=$(dirname "$(find build-src -maxdepth 3 -name settings.gradle.kts | head -1)")
+          else
+            dir=.
+          fi
+          echo "PROJECT_DIR=$dir" >> "$GITHUB_ENV"
+          echo "Building from: $dir"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK (compiles all Kotlin sources)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+          # unit tests run too, but never block the APK
+          ./gradlew testDebugUnitTest --stacktrace || echo "::warning::Unit tests failed (APK still built)"
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/CineWorld.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CineWorld-apk
+          path: CineWorld.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cineworld-v1.0.${{ github.run_number }}
+          name: CineWorld 1.0.${{ github.run_number }}
+          files: CineWorld.apk
